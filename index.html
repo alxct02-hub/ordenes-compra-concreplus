@@ -7,9 +7,11 @@
     <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
     <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
     <script src="https://cdn.sheetjs.com/xlsx-0.20.2/package/dist/xlsx.full.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.8.2/jspdf.plugin.autotable.min.js"></script>
     <style>
         @import url('https://fonts.googleapis.com/css2?family=Arial:wght@400;600;700&display=swap');
-        
+
         body { font-family: 'Arial', sans-serif; margin:0; padding:20px; background:#f4f4f4; color: #333; }
         .container {
             max-width: 1000px;
@@ -19,7 +21,7 @@
             box-shadow: 0 0 20px rgba(0,0,0,0.1);
             border-radius: 8px;
         }
-        
+
         .tabs { display: flex; margin-bottom: 20px; border-bottom: 2px solid #003087; }
         .tab { padding: 12px 25px; cursor: pointer; font-weight: bold; border: 1px solid transparent; }
         .tab.active { background: #003087; color: white; border-radius: 5px 5px 0 0; }
@@ -50,7 +52,7 @@
         .totals-table tr:last-child { background: #333; color: white; font-weight: bold; }
 
         .footer-section { margin-top: 40px; font-size: 13px; clear: both; }
-        
+
         .auth-block { margin-top: 50px; text-align: center; font-size: 15px; line-height: 1.6; }
         .auth-label { font-weight: bold; }
         .auth-name { font-weight: bold; text-transform: uppercase; }
@@ -65,6 +67,7 @@
         .btn-edit { background: #f0ad4e; color: white; padding: 6px 10px; }
         .btn-cancel { background: #dc3545; color: white; padding: 6px 10px; }
         .btn-view { background: #17a2b8; color: white; padding: 6px 10px; }
+        .btn-share { background: #007bff; color: white; padding: 6px 10px; }
         .btn-sm { padding: 6px 10px; font-size: 11px; }
 
         .badge { display: inline-block; padding: 4px 10px; border-radius: 20px; font-size: 11px; font-weight: bold; text-transform: uppercase; letter-spacing: 0.5px; }
@@ -86,22 +89,22 @@
             body { background: white; padding: 0; }
             .container { box-shadow: none; padding: 0; max-width: 100%; }
             .no-print { display: none !important; }
-            .totals-container { 
-                display: block !important; 
-                float: right !important; 
-                -webkit-print-color-adjust: exact; 
-                print-color-adjust: exact; 
-            }
-            .form-input { border: none; }
-            thead th { 
-                background: #333 !important; 
-                color: white !important; 
+            .totals-container {
+                display: block !important;
+                float: right !important;
                 -webkit-print-color-adjust: exact;
                 print-color-adjust: exact;
             }
-            .totals-table tr:last-child { 
-                background: #333 !important; 
-                color: white !important; 
+            .form-input { border: none; }
+            thead th {
+                background: #333 !important;
+                color: white !important;
+                -webkit-print-color-adjust: exact;
+                print-color-adjust: exact;
+            }
+            .totals-table tr:last-child {
+                background: #333 !important;
+                color: white !important;
                 -webkit-print-color-adjust: exact;
                 print-color-adjust: exact;
             }
@@ -219,6 +222,9 @@
 
                 <div class="filters" style="border-radius: 0; margin-bottom: 0;">
                     <input type="text" id="f-prov" placeholder="Buscar proveedor..." oninput="cargarHistorial()" class="form-input" style="flex: 1; min-width: 200px;">
+                    <select id="f-anio" onchange="cargarHistorial()" class="form-input" style="width: 120px;">
+                        <option value="">Todos</option>
+                    </select>
                     <select id="f-estatus" onchange="cargarHistorial()" class="form-input" style="width: 150px;">
                         <option value="">Todos</option>
                         <option value="activa">Activas</option>
@@ -244,6 +250,19 @@
         </div>
     </div>
 
+    <div id="modal-compartir" style="display:none; position:fixed; inset:0; background:rgba(0,0,0,0.5); z-index:100; align-items:center; justify-content:center;" onclick="if(event.target===this)cerrarModalCompartir()">
+        <div style="background:white; border-radius:8px; padding:25px; width:90%; max-width:360px; text-align:center;">
+            <h3 style="margin:0 0 5px; color:#003087;">Compartir Orden</h3>
+            <p id="compartir-folio" style="margin:0 0 20px; color:#666; font-size:14px;"></p>
+            <div style="display:flex; flex-direction:column; gap:10px;">
+                <button class="btn btn-view" onclick="compartirWhatsApp()">Enviar por WhatsApp</button>
+                <button class="btn btn-save" onclick="compartirCorreo()">Enviar por Correo</button>
+                <button class="btn btn-print" onclick="descargarPDF()">Descargar PDF</button>
+                <button class="btn btn-cancel" onclick="cerrarModalCompartir()">Cerrar</button>
+            </div>
+        </div>
+    </div>
+
     <script>
         const firebaseConfig = {
             apiKey: "AIzaSyBMNzsychjdk8JWvXkIP7pB3j9QVvyZZ0c",
@@ -257,8 +276,7 @@
         firebase.initializeApp(firebaseConfig);
         const db = firebase.firestore();
 
-        function fMoneda(v) {
-            const moneda = document.getElementById('moneda')?.value || 'MXN';
+        function fMonedaStatic(v, moneda) {
             const simbolo = moneda === 'USD' ? 'US$ ' : '$ ';
 
             return simbolo + parseFloat(v || 0).toLocaleString('en-US', {
@@ -267,17 +285,36 @@
             });
         }
 
+        function fMoneda(v) {
+            return fMonedaStatic(v, document.getElementById('moneda')?.value || 'MXN');
+        }
+
+        function anioDeOrden(d) {
+            const m = (d.orden || '').match(/^OC-(\d{2})/);
+
+            if (m) return 2000 + parseInt(m[1], 10);
+
+            return d.fecha ? new Date(d.fecha + 'T00:00:00').getFullYear() : null;
+        }
+
         async function generarFolio() {
-            const snap = await db.collection("ordenes").orderBy("orden", "desc").limit(1).get();
+            const anio = new Date().getFullYear();
+            const prefijo = `OC-${String(anio).slice(-2)}`;
 
-            let num = 1;
+            const snap = await db.collection("ordenes")
+                .orderBy("orden")
+                .startAt(prefijo)
+                .endAt(prefijo + '\uf8ff')
+                .get();
 
-            if (!snap.empty) {
-                const ult = snap.docs[0].data().orden;
-                num = parseInt(ult.split('OC-26')[1]) + 1;
-            }
+            let num = 0;
 
-            document.getElementById('orden').value = `OC-26${num.toString().padStart(4, '0')}`;
+            snap.forEach(doc => {
+                const n = parseInt(doc.data().orden.slice(prefijo.length), 10);
+                if (!isNaN(n) && n > num) num = n;
+            });
+
+            document.getElementById('orden').value = `${prefijo}${(num + 1).toString().padStart(4, '0')}`;
         }
 
         function calcular() {
@@ -318,6 +355,15 @@
         }
 
         async function guardarOrden() {
+            const folio = document.getElementById('orden').value;
+            const anioFolio = 2000 + parseInt(folio.slice(3, 5), 10);
+            const anioFecha = new Date(document.getElementById('fecha').value + 'T00:00:00').getFullYear();
+
+            if (anioFecha !== anioFolio) {
+                alert(`No se puede guardar la orden: el folio ${folio} pertenece al año ${anioFolio}, pero la fecha indicada es del año ${anioFecha}. Las capturas del año ${anioFolio} solo se permitieron hasta el 31/12/${anioFolio}; a partir del 01/01/${anioFecha} las órdenes inician con OC-${String(anioFecha).slice(-2)}.`);
+                return;
+            }
+
             const items = [];
 
             document.querySelectorAll('#items-body tr').forEach(f => {
@@ -423,8 +469,19 @@
         async function cargarHistorial() {
             const filProv = document.getElementById('f-prov').value.toLowerCase();
             const filEst = document.getElementById('f-estatus').value;
+            const filAnio = document.getElementById('f-anio').value;
 
             const snap = await db.collection("ordenes").orderBy("orden", "desc").get();
+
+            const anios = [...new Set(snap.docs.map(doc => anioDeOrden(doc.data())).filter(Boolean))].sort((a, b) => b - a);
+            const selAnio = document.getElementById('f-anio');
+            const anioSel = selAnio.value;
+
+            selAnio.innerHTML = '<option value="">Todos</option>' +
+                anios.map(a => `<option value="${a}" ${String(a) === filAnio ? 'selected' : ''}>${a}</option>`).join('');
+
+            if (anios.map(String).includes(filAnio)) selAnio.value = filAnio;
+            else if (!anios.map(String).includes(anioSel)) selAnio.value = '';
 
             const tbody = document.getElementById('lista-historial');
             tbody.innerHTML = '';
@@ -435,8 +492,9 @@
 
                 const coincideProv = d.proveedor.toLowerCase().includes(filProv);
                 const coincideEst = !filEst || estatus === filEst;
+                const coincideAnio = !filAnio || String(anioDeOrden(d)) === filAnio;
 
-                if (coincideProv && coincideEst) {
+                if (coincideProv && coincideEst && coincideAnio) {
                     const tr = document.createElement('tr');
                     const badgeClass = estatus === 'activa' ? 'badge-activa' : 'badge-cancelada';
                     const badgeText = estatus === 'activa' ? 'Activa' : 'Cancelada';
@@ -463,12 +521,18 @@
                     if (!puedeEditar) btnCancelar.style.cssText = 'opacity:0.5;cursor:not-allowed;';
                     btnCancelar.onclick = () => cancelarOrden(docId, estatus);
 
+                    const btnCompartir = document.createElement('button');
+                    btnCompartir.className = 'btn btn-sm btn-share';
+                    btnCompartir.textContent = 'Compartir';
+                    btnCompartir.onclick = () => compartirOrden(d);
+
                     const tdAcciones = document.createElement('td');
                     const divAcciones = document.createElement('div');
                     divAcciones.className = 'acciones';
                     divAcciones.appendChild(btnVer);
                     divAcciones.appendChild(btnEditar);
                     divAcciones.appendChild(btnCancelar);
+                    divAcciones.appendChild(btnCompartir);
                     tdAcciones.appendChild(divAcciones);
 
                     tr.innerHTML = `
@@ -752,8 +816,171 @@
 
         function limpiarFiltros() {
             document.getElementById('f-prov').value = '';
+            document.getElementById('f-anio').value = '';
             document.getElementById('f-estatus').value = '';
             cargarHistorial();
+        }
+
+        let ordenCompartir = null;
+
+        async function logoBase64() {
+            const resp = await fetch('ConcrePlus-Logotipo-768x307.png');
+            if (!resp.ok) throw new Error('logo no disponible');
+
+            const blob = await resp.blob();
+
+            return new Promise((resolve, reject) => {
+                const reader = new FileReader();
+                reader.onload = () => resolve(reader.result);
+                reader.onerror = reject;
+                reader.readAsDataURL(blob);
+            });
+        }
+
+        async function generarPDFBlob(d) {
+            const { jsPDF } = window.jspdf;
+            const doc = new jsPDF({ unit: 'mm', format: 'a4' });
+            const pageW = doc.internal.pageSize.getWidth();
+
+            try {
+                doc.addImage(await logoBase64(), 'PNG', 14, 10, 45, 18);
+            } catch (e) {}
+
+            doc.setFont('helvetica', 'bold');
+            doc.setFontSize(11);
+            doc.text('Concretera del Sureste', pageW - 14, 14, { align: 'right' });
+            doc.setFont('helvetica', 'normal');
+            doc.setFontSize(9);
+            doc.text('CSU130213HAA', pageW - 14, 19, { align: 'right' });
+
+            doc.setFont('helvetica', 'bold');
+            doc.setFontSize(16);
+            doc.text('ORDEN DE COMPRA', pageW / 2, 38, { align: 'center' });
+
+            doc.setFontSize(9);
+            doc.text(`N° Orden: ${d.orden}`, 14, 50);
+            doc.text(`Proveedor: ${d.proveedor}`, 14, 55);
+            doc.text(`N° Cotización: ${d.cotizacion || ''}`, 14, 60);
+
+            doc.text(`Fecha: ${d.fecha}`, pageW - 14, 50, { align: 'right' });
+            doc.text(`Departamento: ${d.departamento}`, pageW - 14, 55, { align: 'right' });
+            doc.text(`Estatus: ${(d.estatus || 'activa').toUpperCase()}`, pageW - 14, 60, { align: 'right' });
+
+            doc.setFont('helvetica', 'normal');
+            doc.text('Buen día, por medio de la presente le solicito su apoyo para surtir la orden de compra de los siguientes artículos:', 14, 70, { maxWidth: pageW - 28 });
+
+            doc.setFontSize(8);
+            doc.text('Horario de entrega: Lunes a viernes de 9:00 am a 4:30 pm y Sábados de 9:00 am a 12:00 pm.', 14, 77);
+
+            const rows = (d.items || []).map(i => [
+                i.cantidad,
+                i.unidad,
+                i.articulo,
+                fMonedaStatic(i.precio, d.moneda),
+                fMonedaStatic(i.total_linea, d.moneda)
+            ]);
+
+            doc.autoTable({
+                head: [['Cant.', 'Unidad', 'Artículo', 'P. Unitario', 'Total']],
+                body: rows,
+                startY: 82,
+                styles: { fontSize: 8, cellPadding: 2 },
+                headStyles: { fillColor: [51, 51, 51], textColor: 255, halign: 'center' },
+                columnStyles: {
+                    0: { halign: 'center', cellWidth: 18 },
+                    1: { halign: 'center', cellWidth: 25 },
+                    3: { halign: 'right', cellWidth: 30 },
+                    4: { halign: 'right', cellWidth: 30 }
+                },
+                margin: { left: 14, right: 14 }
+            });
+
+            let y = doc.lastAutoTable.finalY + 10;
+            const totX = pageW - 14;
+
+            doc.setFontSize(9);
+            doc.text(`Subtotal: ${d.subtotal}`, totX, y, { align: 'right' });
+            doc.text(`Impuesto (16%): ${d.impuesto}`, totX, y + 5, { align: 'right' });
+            doc.setFont('helvetica', 'bold');
+            doc.text(`Total: ${d.total}`, totX, y + 10, { align: 'right' });
+
+            doc.setFont('helvetica', 'normal');
+            doc.setFontSize(8);
+            doc.text(`Dirección de entrega: ${d.direccion}`, 14, y + 20, { maxWidth: pageW - 28 });
+
+            doc.setFont('helvetica', 'bold');
+            doc.setFontSize(9);
+            doc.text('Autorizado por:', pageW / 2, y + 30, { align: 'center' });
+            doc.text('Luis Canul', pageW / 2, y + 36, { align: 'center' });
+            doc.setFont('helvetica', 'normal');
+            doc.setFontSize(8);
+            doc.text('Jefe de Mantenimiento', pageW / 2, y + 41, { align: 'center' });
+
+            return doc.output('blob');
+        }
+
+        function textoCompartir() {
+            const d = ordenCompartir;
+
+            return `Orden de Compra ${d.orden}\nProveedor: ${d.proveedor}\nFecha: ${d.fecha}\nTotal: ${d.total}`;
+        }
+
+        async function compartirOrden(d) {
+            ordenCompartir = d;
+
+            try {
+                const blob = await generarPDFBlob(d);
+                const file = new File([blob], `${d.orden}.pdf`, { type: 'application/pdf' });
+
+                if (navigator.canShare && navigator.canShare({ files: [file] })) {
+                    await navigator.share({
+                        files: [file],
+                        title: `Orden de Compra ${d.orden}`,
+                        text: textoCompartir()
+                    });
+                    ordenCompartir = null;
+                    return;
+                }
+            } catch (e) {
+                if (e && e.name === 'AbortError') {
+                    ordenCompartir = null;
+                    return;
+                }
+            }
+
+            abrirModalCompartir();
+        }
+
+        function abrirModalCompartir() {
+            document.getElementById('compartir-folio').textContent = ordenCompartir ? ordenCompartir.orden : '';
+            document.getElementById('modal-compartir').style.display = 'flex';
+        }
+
+        function cerrarModalCompartir() {
+            document.getElementById('modal-compartir').style.display = 'none';
+        }
+
+        function compartirWhatsApp() {
+            window.open(`https://wa.me/?text=${encodeURIComponent(textoCompartir())}`, '_blank');
+        }
+
+        function compartirCorreo() {
+            const d = ordenCompartir;
+
+            window.location.href = `mailto:?subject=${encodeURIComponent(`Orden de Compra ${d.orden}`)}&body=${encodeURIComponent(textoCompartir())}`;
+        }
+
+        async function descargarPDF() {
+            if (!ordenCompartir) return;
+
+            const blob = await generarPDFBlob(ordenCompartir);
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+
+            a.href = url;
+            a.download = `${ordenCompartir.orden}.pdf`;
+            a.click();
+            URL.revokeObjectURL(url);
         }
 
         async function exportarExcel() {
@@ -799,4 +1026,4 @@
         };
     </script>
 </body>
-</html>>
+</html>
